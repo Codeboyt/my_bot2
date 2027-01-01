@@ -1,48 +1,73 @@
 import os
+import xacro
 
 from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
 from launch.substitutions import LaunchConfiguration
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch_ros.actions import Node
 
-import xacro
 
+def launch_setup(context, *args, **kwargs):
 
-def generate_launch_description():
+    # Resolve launch arguments
+    use_sim_time = LaunchConfiguration('use_sim_time') # LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
+    robot_model = LaunchConfiguration('robot_model').perform(context)
+    robot_name = LaunchConfiguration('robot_name').perform(context)
 
-    # Check if we're told to use sim time
-    use_sim_time = LaunchConfiguration('use_sim_time')
+    # Package path
+    pkg_path = get_package_share_directory('my_bot2')
 
-    # Process the URDF file
-    pkg_path = os.path.join(get_package_share_directory('my_bot2'))
+    # Robot description path
     xacro_file = os.path.join(
         pkg_path,
         'description',
         'urdf',
         'robots',
-        'robot_a',
-        'robot_a.urdf.xacro')
-    
+        robot_model,
+        f'{robot_model}.urdf.xacro'
+    )
+
+    # Process Xacro file
     robot_description_config = xacro.process_file(xacro_file).toxml()
-    
-    # Create a robot_state_publisher node
-    params = {'robot_description': robot_description_config, 'use_sim_time': use_sim_time}
+
+    # Robot State Publisher
     node_robot_state_publisher = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
+        namespace=robot_name,
         output='screen',
-        parameters=[params]
+        parameters=[
+            {
+                'robot_description': robot_description_config,
+                'use_sim_time': use_sim_time,
+                'frame_prefix': f'{robot_name}/'
+            }
+        ]
     )
 
+    return [node_robot_state_publisher]
 
-    # Launch!
+
+def generate_launch_description():
+
     return LaunchDescription([
+
         DeclareLaunchArgument(
             'use_sim_time',
             default_value='false',
-            description='Use sim time if true'),
+            description='Use simulation time'),
 
-        node_robot_state_publisher
+        DeclareLaunchArgument(
+            'robot_model',
+            default_value='robot_a',
+            description='Robot model to load'),
+
+        DeclareLaunchArgument(
+            'robot_name',
+            default_value='robot_a',
+            description='Unique name for this robot instance'),
+
+        OpaqueFunction(function=launch_setup)
     ])
